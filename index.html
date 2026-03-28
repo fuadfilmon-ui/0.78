@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>የኢትዮጵያ 41 ካርታ ጨዋታ - እውነተኛ</title>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <style>
+        :root {
+            --table-green: #0a6c3f;
+            --felt-texture: url('https://www.transparenttextures.com/patterns/dark-felt.png');
+            --wood-border: #4e342e;
+            --card-width: 45px;
+            --card-height: 65px;
+            --card-gap: -15px; /* ካርታዎቹ እንዲደረራረቡ */
+        }
+
+        @media (min-width: 600px) {
+            --card-width: 60px;
+            --card-height: 85px;
+            --card-gap: -20px;
+        }
+
+        body {
+            background-color: #1a1a1a;
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            color: white;
+            user-select: none; /* ጽሑፍ እንዳይመረጥ */
+        }
+
+        /* የካሲኖ ጠረጴዛው */
+        #game-area {
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--table-green);
+            background-image: var(--felt-texture);
+            border: 12px solid var(--wood-border);
+            border-radius: 50px;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.7), 0 10px 30px rgba(0,0,0,0.5);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* የተጫዋቾች ወንበሮች (Positions) */
+        .player-spot {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 90px;
+            text-align: center;
+        }
+
+        .p1-spot { bottom: 18vh; left: 50%; transform: translateX(-50%); width: auto; flex-direction: row; gap: 10px; } /* እርስዎ */
+        .p2-spot { left: 3vw; top: 50%; transform: translateY(-50%); }
+        .p3-spot { left: 25vw; top: 5vh; }
+        .p4-spot { right: 25vw; top: 5vh; }
+        .p5-spot { right: 3vw; top: 50%; transform: translateY(-50%); }
+
+        .player-avatar {
+            width: 55px;
+            height: 55px;
+            background-color: #333;
+            border: 3px solid gold;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            margin-bottom: 5px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+            position: relative;
+        }
+
+        .active-turn .player-avatar {
+            border-color: #00ff00;
+            box-shadow: 0 0 20px #00ff00;
+            animation: pulse 1.5s infinite;
+        }
+
+        .player-name { font-size: 13px; font-weight: bold; color: gold; text-shadow: 1px 1px 2px black; }
+        .card-count { font-size: 11px; color: #ccc; }
+
+        /* የመሃል ጠረጴዛው (Deck, Discard, Melds) */
+        #center-table {
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: flex;
+            gap: 25px;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        #deck-discard-area {
+            display: flex;
+            gap: 25px;
+            align-items: center;
+        }
+
+        /* የወረዱ ካርታዎች መሬት (Meld Area) */
+        #melds-area {
+            width: 60vw;
+            height: 20vh;
+            border: 2px dashed rgba(255,255,255,0.2);
+            border-radius: 10px;
+            display: flex;
+            gap: 15px;
+            padding: 10px;
+            overflow-x: auto;
+            justify-content: center;
+        }
+
+        /* የካርታ ዲዛይን */
+        .card {
+            width: var(--card-width);
+            height: var(--card-height);
+            background-color: white;
+            border-radius: 6px;
+            border: 1px solid #999;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 3px;
+            box-sizing: border-box;
+            font-weight: bold;
+            color: black;
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .card .card-rank { font-size: calc(var(--card-width) * 0.45); line-height: 1; }
+        .card .card-suit { font-size: calc(var(--card-width) * 0.4); text-align: right; line-height: 1; }
+
+        .card.red { color: #d32f2f; }
+        .card.black { color: #000; }
+
+        /* የተገለበጠ ካርታ */
+        .card-back {
+            background-color: #b71c1c;
+            background-image: url('https://www.transparenttextures.com/patterns/grilled-noise.png');
+            border: 2px solid white;
+            cursor: pointer;
+        }
+
+        /* የመጣልያ ቦታ (Discard Pile Highlight) */
+        #discard-pile-container.drag-over {
+            box-shadow: 0 0 15px 5px rgba(255, 0, 0, 0.5);
+            border-radius: 6px;
+        }
+
+        /* የእርስዎ ካርታዎች መደርደሪያ */
+        #my-hand-container {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100vw;
+            height: 16vh;
+            background: rgba(0,0,0,0.6);
+            border-top: 4px solid var(--wood-border);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 5px 0;
+            z-index: 100;
+        }
+
+        /* የካርታ ግሩፖች (Groups) */
+        .meld-group {
+            display: flex;
+            gap: var(--card-gap);
+            padding: 5px;
+            border: 2px solid transparent;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .meld-group:hover { border-color: rgba(255,255,0,0.5); }
+        .meld-group.selected { border-color: gold; background-color: rgba(255,215,0,0.1); }
+
+        #my-hand {
+            display: flex;
+            gap: 15px; /* በግሩፖች መካከል ያለው ርቀት */
+            overflow-x: auto;
+            padding: 10px;
+            max-width: 95%;
+            height: 100%;
+            align-items: center;
+        }
+
+        /* የድርጊት ቁልፎች */
+        #controls {
+            position: absolute;
+            bottom: 25vh;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            z-index: 90;
+        }
+
+        button {
+            background: linear-gradient(to bottom, #ffe082, #b59410);
+            color: black;
+            border: 1px solid #827717;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #827717;
+            font-size: 14px;
+        }
+
+        button:active { transform: translateY(2px); box-shadow: 0 2px 0 #827717; }
+        button:disabled { background: #999; box-shadow: 0 4px 0 #666; cursor: not-allowed; opacity: 0.7; }
+
+        /* ነጥብ ማሳያ */
+        #score-display {
+            background: rgba(0,0,0,0.7);
+            padding: 5px 10px;
+            border-radius: 10px;
+            color: gold;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(0, 255, 0, 0.7); } 70% { box-shadow: 0 0 0 12px rgba(0, 255, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 255, 0, 0); } }
+    </style>
+</head>
+<body>
+
+    <div id="game-area">
+        <div id="p2" class="player-spot p2-spot">
+            <div class="player-avatar">👤</div>
+            <div class="player-name">ተጫዋች 2</div>
+            <div class="card-count">13 ካርታ</div>
+        </div>
+        <div id="p3" class="player-spot p3-spot">
+            <div class="player-avatar">👤</div>
+            <div class="player-name">ተጫዋች 3</div>
+            <div class="card-count">13 ካርታ</div>
+        </div>
+        <div id="p4" class="player-spot p4-spot">
+            <div class="player-avatar">👤</div>
+            <div class="player-name">ተጫዋች 4</div>
+            <div class="card-count">13 ካርታ</div>
+        </div>
+        <div id="p5" class="player-spot p5-spot">
+            <div class="player-avatar">👤</div>
+            <div class="player-name">ተጫዋች 5</div>
+            <div class="card-count">13 ካርታ</div>
+        </div>
+
+        <div id="center-table">
+            <div id="melds-area">
+                </div>
+            <div id="deck-discard-area">
+                <div id="deck" class="card card-back" onclick="drawFromDeck()"></div>
+                <div id="discard-pile-container" style="position: relative; width: var(--card-width); height: var(--card-height);">
+                    </div>
+            </div>
+        </div>
+
+        <div id="controls">
+            <button id="btn-draw-discard" onclick="drawFromDiscard()" disabled>ከመሬት አንሳ</button>
+            <button id="btn-group" onclick="groupSelectedCards()">ግሩፕ አድርግ</button>
+            <button id="btn-meld" onclick="meldSelectedGroup()" disabled>ውረድ (41+)</button>
+        </div>
+    </div>
+
+    <div id="my-hand-container">
+        <div id="p1-info" class="player-spot p1-spot">
+            <div class="player-avatar">🤵</div>
+            <div>
+                <div class="player-name">እርስዎ</div>
+                <div id="score-display">ነጥብ: 0</div>
+            </div>
+        </div>
+        <div id="my-hand">
+            </div>
+    </div>
+
+    <script>
+        // --- Game Data & Config ---
+        const suits = ['♥', '♦', '♣', '♠'];
+        const suitsMap = {'♥': 'red', '♦': 'red', '♣': 'black', '♠': 'black'};
+        const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        const rankValues = {'A': 11, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 10, 'Q': 10, 'K': 10, 'Joker': 0}; // Joker score is calculated based on use
+
+        let deck = [];
+        let discardPile = [];
+        let playersHands = [[], [], [], [], []]; // Player 1 hand is an array of groups (arrays)
+        let exposedMelds = []; // Cards on the table
+        let currentPlayer = 0; // 0 = Player 1 (You)
+        let hasDrawn = false;
+        let selectedGroupIndex = null;
+        let isSortingEnabled = true;
+
+        // --- 1. Initialization ---
+        function initGame() {
+            createDeck();
+            shuffleDeck();
+            dealCards();
+            // Player 1 starts with one large group
+            playersHands[0] = [playersHands[0]]; 
+            renderMyHand();
+            renderDiscardPile();
+            updateTurnIndicator();
+        }
+
+        function createDeck() {
+            deck = [];
+            for (let i = 0; i < 2; i++) { // 2 ሙሉ ዴክ
+                for (let suit of suits) {
+                    for (let rank of ranks) {
+                        deck.push({ rank, suit, color: suitsMap[suit], id: `${i}-${rank}-${suit}` });
+                    }
+                }
+                deck.push({ rank: 'Joker', suit: '🃏', color: 'red', id: `joker-${i}a` });
+                deck.push({ rank: 'Joker', suit: '🃏', color: 'black', id: `joker-${i}b` });
+            }
+        }
+
+        function shuffleDeck() {
+            for (let i = deck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [deck[i], deck[j]] = [deck[j], deck[i]];
+            }
+        }
+
+        function dealCards() {
+            for (let i = 0; i < 5; i++) {
+                let cardsToGive = (i === 0) ? 14 : 13;
+                let hand = [];
+                for (let j = 0; j < cardsToGive; j++) {
+                    hand.push(deck.pop());
+                }
+                playersHands[i] = hand;
+            }
+            discardPile.push(deck.pop());
+        }
+
+        // --- 2. Rendering & UI (The "Real" Look) ---
+        function createCardUI(card) {
+            const cardEl = document.createElement('div');
+            cardEl.className = `card ${card.color}`;
+            cardEl.dataset.id = card.id;
+            
+            // Joker handling
+            const displayRank = card.rank === 'Joker' ? 'J' : card.rank;
+            const displaySuit = card.rank === 'Joker' ? '🃏' : card.suit;
+
+            cardEl.innerHTML = `
+                <div class="card-rank">${displayRank}</div>
+                <div class="card-suit">${displaySuit}</div>
+            `;
+            return cardEl;
+        }
+
+        function renderMyHand() {
+            const handEl = document.getElementById('my-hand');
+            handEl.innerHTML = '';
+            let totalHandScore = 0;
+            
+            // Render Groups
+            playersHands[0].forEach((group, groupIndex) => {
+                if (group.length === 0) return; // Skip empty groups
+
+                const groupEl = document.createElement('div');
+                groupEl.className = 'meld-group';
+                groupEl.dataset.index = groupIndex;
+                if (groupIndex === selectedGroupIndex) groupEl.classList.add('selected');
+                
+                // Clicking selects the group for melding/discarding from
+                groupEl.onclick = (e) => {
+                    if (e.target.classList.contains('card') || e.target.parentElement.classList.contains('card')) return; // ignore card clicks
+                    selectGroup(groupIndex);
+                };
+
+                group.forEach(card => {
+                    const cardEl = createCardUI(card);
+                    // Double click on card to discard it
+                    cardEl.ondblclick = () => discardCardFromGroup(groupIndex, card.id);
+                    groupEl.appendChild(cardEl);
+                    totalHandScore += rankValues[card.rank];
+                });
+
+                handEl.appendChild(groupEl);
+
+                // Initialize Sortable for Drag & Drop *within* and *between* groups
+                if (isSortingEnabled) {
+                    new Sortable(groupEl, {
+                        group: 'shared-hand', // set both lists to same group
+                        animation: 150,
+                        ghostClass: 'ghost',
+                        onEnd: function (evt) {
+                            // Update internal data structure after drag
+                            const fromGroupIndex = parseInt(evt.from.dataset.index);
+                            const toGroupIndex = parseInt(evt.to.dataset.index);
+                            const cardId = evt.item.dataset.id;
+
+                            // Find card object
+                            let cardObj;
+                            playersHands[0][fromGroupIndex] = playersHands[0][fromGroupIndex].filter(c => {
+                                if (c.id === cardId) { cardObj = c; return false; }
+                                return true;
+                            });
+
+                            // Insert into new position
+                            playersHands[0][toGroupIndex].splice(evt.newIndex, 0, cardObj);
+                            
+                            // Clean up empty groups (except the last one perhaps)
+                            // playersHands[0] = playersHands[0].filter(g => g.length > 0); 
+                            
+                            calculateScore(); // Re-calc score if needed
+                            // renderMyHand(); // Sometimes needed, but Sortable handles DOM. Data must be sync'd.
+                        }
+                    });
+                }
+            });
+
+            document.getElementById('score-display').textContent = `ነጥብ: ${totalHandScore}`;
+            calculateScore(); // Check meld button status
+        }
+
+        function renderDiscardPile() {
+            const container = document.getElementById('discard-pile-container');
+            container.innerHTML = '';
+            
+            // Show top few cards with slight offset
+            discardPile.slice(-4).forEach((card, index) => {
+                const cardEl = createCardUI(card);
+                cardEl.style.position = 'absolute';
+                cardEl.style.top = `${index * 2}px`; 
+                cardEl.style.left = `${index * 2}px`;
+                cardEl.style.zIndex = index;
+                cardEl.cursor = 'default';
+                container.appendChild(cardEl);
+            });
+
+            // Update Draw buttons
+            document.getElementById('deck').style.pointerEvents = (currentPlayer === 0 && !hasDrawn) ? 'auto' : 'none';
+            document.getElementById('btn-draw-discard').disabled = (currentPlayer !== 0 || hasDrawn || discardPile.length === 0);
+        }
+
+        function updateTurnIndicator() {
+            document.querySelectorAll('.player-spot').forEach(el => el.classList.remove('active-turn'));
+            let spotId = (currentPlayer === 0) ? 'p1-info' : `p${currentPlayer + 1}`;
+            document.getElementById(spotId).classList.add('active-turn');
+
+            if (currentPlayer !== 0) {
+                setTimeout(simulateComputerTurn, 1500);
+            }
+        }
+
+        // --- 3. Player Actions (The Logic) ---
+        function selectGroup(index) {
+            if (currentPlayer !== 0) return;
+            selectedGroupIndex = (selectedGroupIndex === index) ? null : index;
+            renderMyHand();
+        }
+
+        function drawFromDeck() {
+            if (currentPlayer !== 0 || hasDrawn) return;
+            
+            const drawnCard = deck.pop();
+            // Add to the first group
+            playersHands[0][0].push(drawnCard);
+            hasDrawn = true;
+            renderMyHand();
+            renderDiscardPile(); 
+        }
+
+        function drawFromDiscard() {
+            if (currentPlayer !== 0 || hasDrawn || discardPile.length === 0) return;
+            
+            // 41 Rule Check required here in real game!
+            // For now, allow drawing.
+            playersHands[0][0].push(discardPile.pop());
+            hasDrawn = true;
+            renderMyHand();
+            renderDiscardPile();
+        }
+
+        function discardCardFromGroup(groupIndex, cardId) {
+            if (currentPlayer !== 0 || !hasDrawn) return;
+
+            let discardedCardObj;
+            playersHands[0][groupIndex] = playersHands[0][groupIndex].filter(card => {
+                if (card.id === cardId) { discardedCardObj = card; return false; }
+                return true;
+            });
+
+            discardPile.push(discardedCardObj);
+            
+            hasDrawn = false;
+            selectedGroupIndex = null;
+            
+            // Clean empty groups
+            playersHands[0] = playersHands[0].filter(g => g.length > 0);
+            if (playersHands[0].length === 0) playersHands[0] = [[]]; // keep at least one empty group
+
+            renderMyHand();
+            renderDiscardPile();
+            
+            // Next turn
+            currentPlayer = (currentPlayer + 1) % 5;
+            updateTurnIndicator();
+        }
+
+        // --- 4. Grouping & Meld Logic (The Core) ---
+        function groupSelectedCards() {
+            // In SortableJS, grouping is done by dragging. 
+            // This button can create a NEW empty group to drag cards into.
+            if (currentPlayer !== 0) return;
+            playersHands[0].push([]); // Add empty group
+            selectedGroupIndex = playersHands[0].length - 1; // Select new group
+            renderMyHand();
+        }
+
+        // --- Scoring & Meld Validation (CRITICAL) ---
+        function calculateScore() {
+            const meldBtn = document.getElementById('btn-meld');
+            if (selectedGroupIndex === null || playersHands[0][selectedGroupIndex].length < 3 || !hasDrawn) {
+                meldBtn.disabled = true;
+                return;
+            }
+
+            const currentGroup = playersHands[0][selectedGroupIndex];
+            const validation = validateMeld(currentGroup);
+
+            if (validation.isValid && validation.score >= 41) {
+                meldBtn.disabled = false;
+                meldBtn.textContent = `ውረድ (${validation.score} ነጥብ)`;
+            } else {
+                meldBtn.disabled = true;
+                meldBtn.textContent = validation.isValid ? `ውረድ (${validation.score}/41)` : "ውረድ (ስህተት)";
+            }
+        }
+
+        function validateMeld(group) {
+            // Simplified Validation (Real Rummy logic is complex)
+            // Checks for Sets (same rank) or Runs (consecutive same suit)
+            
+            // Need to handle Jokers. Simplified: assume no Jokers for basic scoring.
+            const hasJoker = group.some(c => c.rank === 'Joker');
+            if (hasJoker) return { isValid: true, score: 41 }; // Cheat mode for demo
+
+            let score = 0;
+            group.forEach(c => score += rankValues[c.rank]);
+
+            // 1. Check for Set (Same Rank, different suits)
+            const firstRank = group[0].rank;
+            const isSet = group.every(c => c.rank === firstRank);
+            
+            // 2. Check for Run (Consecutive, same suit)
+            // Complexity high, skipping detailed implementation for now.
+            const isRun = false; 
+
+            if (isSet || isRun) {
+                return { isValid: true, score: score };
+            }
+
+            return { isValid: false, score: score };
+        }
+
+        function meldSelectedGroup() {
+            if (selectedGroupIndex === null) return;
+            
+            const groupToMeld = playersHands[0].splice(selectedGroupIndex, 1)[0];
+            exposedMelds.push(groupToMeld);
+            
+            selectedGroupIndex = null;
+            renderExposedMelds();
+            renderMyHand();
+            
+            alert("እንኳን ደስ አለዎት! መሬት ላይ ወርደዋል። አሁን ጨዋታውን ለመጨረስ አንዱን ካርታ ይጣሉ (Double Click)።");
+        }
+
+        function renderExposedMelds() {
+            const area = document.getElementById('melds-area');
+            area.innerHTML = '';
+            
+            exposedMelds.forEach(meld => {
+                const meldEl = document.createElement('div');
+                meldEl.className = 'meld-group';
+                meld.forEach(card => {
+                    const cardEl = createCardUI(card);
+                    cardEl.cursor = 'default';
+                    meldEl.appendChild(cardEl);
+                });
+                area.appendChild(meldEl);
+            });
+        }
+
+        // --- 5. Computer AI (Demo) ---
+        function simulateComputerTurn() {
+            if (currentPlayer === 0) return;
+            
+            // Simple Draw & Discard
+            playersHands[currentPlayer].push(deck.pop());
+            const discarded = playersHands[currentPlayer].splice(0, 1)[0];
+            discardPile.push(discarded);
+            
+            renderDiscardPile();
+            
+            currentPlayer = (currentPlayer + 1) % 5;
+            updateTurnIndicator();
+        }
+
+        // --- Start ---
+        initGame();
+
+    </script>
+</body>
+</html>
